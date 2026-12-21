@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>VRM Green Screen Studio</title>
+<style>
+  :root{color-scheme:dark;--bg:#10131a;--panel:#191f2b;--line:#30394a;--text:#f3f6fc;--muted:#aab5c7;--accent:#7c9cff}
+  *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.45 system-ui,Segoe UI,Roboto,sans-serif}
+  header{padding:18px 22px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+  h1{font-size:20px;margin:0}header span,.muted{color:var(--muted);font-size:13px}
+  main{max-width:1250px;margin:auto;padding:18px;display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:16px}
+  .stage{background:#00ff00;border:1px solid #35404f;border-radius:14px;overflow:hidden;position:relative;min-height:360px;aspect-ratio:16/9}
+  #view{width:100%;height:100%;display:block}
+  .stage-label{position:absolute;left:12px;top:10px;background:#0009;padding:5px 9px;border-radius:7px;font-size:12px}
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:15px;margin-bottom:12px}
+  .panel h2{font-size:15px;margin:0 0 12px}
+  button,.upload{border:1px solid var(--line);border-radius:9px;background:#293448;color:white;padding:10px 12px;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:7px}
+  button:hover,.upload:hover{background:#35445f}button.primary{background:#496ce0;border-color:#6685f5}button.record{background:#b52f43;border-color:#dc5265}button:disabled{opacity:.45;cursor:not-allowed}
+  input[type=file]{display:none}label{display:block;margin:10px 0 5px;color:var(--muted);font-size:13px}
+  .actions{display:flex;gap:8px;flex-wrap:wrap}.actions>*{flex:1}
+  .status{padding:9px 10px;background:#111722;border:1px solid var(--line);border-radius:8px;color:#c9d5e8;font-size:12px;min-height:38px}
+  .row{display:flex;align-items:center;justify-content:space-between;gap:10px}.row label{margin:8px 0}
+  input[type=range]{width:100%;accent-color:var(--accent)}select{width:100%;padding:9px;background:#111722;color:white;border:1px solid var(--line);border-radius:8px}
+  .hint{font-size:12px;color:var(--muted);margin:10px 0 0}.wide{width:100%}
+  #cameraPreview{width:100%;border-radius:8px;display:none;transform:scaleX(-1)}
+  footer{max-width:1250px;margin:0 auto;padding:0 18px 22px;color:var(--muted);font-size:12px}
+  @media(max-width:850px){main{grid-template-columns:1fr}.stage{min-height:250px}.panel{margin-bottom:10px}}
+</style>
+</head>
+<body>
+<header><div><h1>VRM Green Screen Studio</h1><span>Load an avatar · track your movement · record a chroma-key video</span></div><span id="fps">Ready</span></header>
+<main>
+  <section>
+    <div class="stage"><canvas id="view"></canvas><div class="stage-label">LIVE OUTPUT · PURE GREEN BACKGROUND</div></div>
+    <div class="panel" style="margin-top:12px">
+      <div class="row"><strong>Recording</strong><span class="muted" id="timer">00:00</span></div>
+      <div class="actions" style="margin-top:10px">
+        <button id="recordBtn" class="record" disabled>● Start recording</button>
+        <button id="stopBtn" disabled>■ Stop</button>
+        <button id="downloadBtn" disabled>↓ Download video</button>
+      </div>
+      <p class="hint">Records the avatar canvas (including the green background), not your webcam feed. WebM format; convert to MP4 in your video editor if needed.</p>
+    </div>
+  </section>
+  <aside>
+    <div class="panel">
+      <h2>1. Your avatar</h2>
+      <label class="upload wide" for="vrmFile">＋ Choose .vrm file</label><input id="vrmFile" type="file" accept=".vrm,model/gltf-binary">
+      <div class="status" id="avatarStatus" style="margin-top:10px">No avatar loaded yet.</div>
+      <label for="scale">Avatar size</label><input id="scale" type="range" min=".5" max="2.2" step=".05" value="1">
+      <label for="position">Vertical position</label><input id="position" type="range" min="-1" max="1" step=".05" value="0">
+    </div>
+    <div class="panel">
+      <h2>2. Camera tracking</h2>
+      <button id="cameraBtn" class="primary wide">Enable camera & tracking</button>
+      <div class="status" id="trackingStatus" style="margin-top:10px">Camera is off. Allow camera access when prompted.</div>
+      <div class="row"><label for="tracking">Tracking strength</label><strong id="trackingVal">100%</strong></div>
+      <input id="tracking" type="range" min="0" max="1" step=".05" value="1">
+      <label class="row" style="justify-content:flex-start;gap:8px"><input id="showCamera" type="checkbox"> Show webcam preview below</label>
+      <video id="cameraPreview" autoplay playsinline muted></video>
+      <p class="hint">Uses face, pose and hand landmarks. Keep your upper body and hands in view for best results.</p>
+    </div>
+    <div class="panel">
+      <h2>3. Output</h2>
+      <label for="resolution">Video resolution</label>
+      <select id="resolution"><option value="1280,720">720p · 1280 × 720</option><option value="1920,1080">1080p · 1920 × 1080</option><option value="854,480">480p · 854 × 480</option></select>
+      <label for="quality">Recording quality</label>
+      <select id="quality"><option value="8">High · 8 Mbps</option><option value="5" selected>Balanced · 5 Mbps</option><option value="2">Small file · 2 Mbps</option></select>
+      <button id="applyRes" class="wide" style="margin-top:12px">Apply resolution</button>
+      <p class="hint">For YouTube, choose 1080p and record in a well-lit room. The output background is #00FF00 for chroma key.</p>
+    </div>
+  </aside>
+</main>
+<footer>Runs locally in your browser. Camera video is processed on-device and is not uploaded. The page loads Three.js, VRM support and MediaPipe tracking models from public CDNs, so an internet connection is required.</footer>
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/","@pixiv/three-vrm":"https://cdn.jsdelivr.net/npm/@pixiv/three-vrm@3.1.2/lib/three-vrm.module.js"}}
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm';
+
+const canvas=document.querySelector('#view');
+const renderer=new THREE.WebGLRenderer({canvas,antialias:true,alpha:false,preserveDrawingBuffer:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+renderer.setSize(canvas.clientWidth,canvas.clientHeight,false);
+renderer.outputColorSpace=THREE.SRGBColorSpace;
+renderer.setClearColor(0x00ff00,1);
+const scene=new THREE.Scene();scene.background=new THREE.Color(0x00ff00);
+const camera=new THREE.PerspectiveCamera(30,16/9,.1,100);camera.position.set(0,1.35,4.5);
+scene.add(new THREE.HemisphereLight(0xffffff,0x777777,2));
+const key=new THREE.DirectionalLight(0xffffff,2.2);key.position.set(1,3,4);scene.add(key);
+const fill=new THREE.DirectionalLight(0xffffff,.8);fill.position.set(-3,2,-2);scene.add(fill);
+let currentVRM=null, mixer=null, stream=null, recorder=null, chunks=[], lastBlob=null, recordingStart=0, timerLoop=null;
+let faceLandmarker=null, poseLandmarker=null, handLandmarker=null, trackingReady=false, lastTrack=0;
+const $=id=>document.getElementById(id);
+const status=(id,msg)=>$(id).textContent=msg;
+const humanoid=()=>currentVRM?.humanoid;
+function bone(name){return humanoid()?.getNormalizedBoneNode(name)||null}
+function resize(){
+ const w=canvas.clientWidth||640,h=canvas.clientHeight||360;
+ renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();
+}
+new ResizeObserver(resize).observe(canvas);
+function setBone(name,x,y,z,weight=1){
+ const b=bone(name);if(!b)return;
+ const s=Number($('tracking').value)*weight;
+ b.quaternion.slerp(new THREE.Quaternion().setFromEuler(new THREE.Euler(x*s,y*s,z*s,'XYZ')),Math.min(.45,s));
+}
+function resetPose(){
+ if(!humanoid())return;
+ for(const n of ['head','neck','spine','chest','upperChest','leftUpperArm','rightUpperArm','leftLowerArm','rightLowerArm','leftHand','rightHand','leftUpperLeg','rightUpperLeg','leftLowerLeg','rightLowerLeg']){
+  const b=bone(n);if(b)b.quaternion.slerp(new THREE.Quaternion(),.12);
+ }
+}
+function landmarkAngle(a,b){return Math.atan2(b.y-a.y,b.x-a.x)}
+function trackResults(face,pose,hands){
+ if(!currentVRM)return;
+ const f=face?.faceLandmarks?.[0];
+ if(f?.length){
+  const left=f[234],right=f[454],nose=f[1],fore=f[10],chin=f[152];
+  const yaw=THREE.MathUtils.clamp((nose.x-(left.x+right.x)/2)*5,-.8,.8);
+  const pitch=THREE.MathUtils.clamp(((fore.y+chin.y)/2-nose.y-.12)*5,-.6,.6);
+  const roll=THREE.MathUtils.clamp(landmarkAngle(left,right),-.6,.6);
+  setBone('head',pitch,yaw,-roll,.9);
+ } else setBone('head',0,0,0,.15);
+ const p=pose?.landmarks?.[0];
+ if(p?.length){
+  const get=i=>p[i];
+  const shoulderL=get(11),elbowL=get(13),wristL=get(15),shoulderR=get(12),elbowR=get(14),wristR=get(16);
+  if(shoulderL&&elbowL&&wristL){
+   const a=landmarkAngle(shoulderL,elbowL),b=landmarkAngle(elbowL,wristL);
+   setBone('leftUpperArm',0,0,THREE.MathUtils.clamp(-a+1.4,-1.8,1.8),.9);
+   setBone('leftLowerArm',0,0,THREE.MathUtils.clamp(b-a,-2,2),.8);
+  }
+  if(shoulderR&&elbowR&&wristR){
+   const a=landmarkAngle(shoulderR,elbowR),b=landmarkAngle(elbowR,wristR);
+   setBone('rightUpperArm',0,0,THREE.MathUtils.clamp(-a-1.4,-1.8,1.8),.9);
+   setBone('rightLowerArm',0,0,THREE.MathUtils.clamp(b-a,-2,2),.8);
+  }
+  const hipL=get(23),kneeL=get(25),hipR=get(24),kneeR=get(26);
+  if(hipL&&kneeL)setBone('leftUpperLeg',THREE.MathUtils.clamp((kneeL.y-hipL.y)*1.8,-.7,.7),0,0,.35);
+  if(hipR&&kneeR)setBone('rightUpperLeg',THREE.MathUtils.clamp((kneeR.y-hipR.y)*1.8,-.7,.7),0,0,.35);
+ }
+ // Hand landmarks drive wrist rotation and simple finger curl on the VRM finger chains.
+ for(const h of hands?.landmarks||[]){
+  if(!h?.length)continue;
+  const handed=hands.handedness?.[hands.landmarks.indexOf(h)]?.[0]?.categoryName||'Right';
+  const side=handed.toLowerCase()==='left'?'left':'right';
+  const wrist=h[0],middle=h[9],index=h[5],pinky=h[17];
+  const roll=landmarkAngle(index,pinky);
+  setBone(side+'Hand',0,0,THREE.MathUtils.clamp(roll,-1,1),.65);
+  const tips=[4,8,12,16,20],bases=[2,6,10,14,18],names=['Thumb','Index','Middle','Ring','Little'];
+  tips.forEach((tip,i)=>{
+   const d=Math.hypot(h[tip].x-wrist.x,h[tip].y-wrist.y);
+   const curl=THREE.MathUtils.clamp((.22-d)*5,0,1.15);
+   const b=bone(side+names[i]+'Proximal');
+   const m=bone(side+names[i]+'Intermediate');
+   const distal=bone(side+names[i]+'Distal');
+   if(b)b.rotation.x=THREE.MathUtils.lerp(b.rotation.x,-curl*.8,.22);
+   if(m)m.rotation.x=THREE.MathUtils.lerp(m.rotation.x,-curl*.65,.22);
+   if(distal)distal.rotation.x=THREE.MathUtils.lerp(distal.rotation.x,-curl*.35,.22);
+  });
+ }
+}
+async function loadTracking(){
+ status('trackingStatus','Loading tracking models… first load may take a moment.');
+ const vision=await import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/+esm');
+ const fileset=await vision.FilesetResolver.forVisionTasks('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm');
+ const common={baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task',delegate:'GPU'},runningMode:'VIDEO'};
+ faceLandmarker=await vision.FaceLandmarker.createFromOptions(fileset,{...common,outputFaceBlendshapes:false,numFaces:1});
+ poseLandmarker=await vision.PoseLandmarker.createFromOptions(fileset,{baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task',delegate:'GPU'},runningMode:'VIDEO',numPoses:1});
+ handLandmarker=await vision.HandLandmarker.createFromOptions(fileset,{baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task',delegate:'GPU'},runningMode:'VIDEO',numHands:2});
+ trackingReady=true;status('trackingStatus','Tracking is active. Face, body and hands are being tracked.');
+}
+$('cameraBtn').addEventListener('click',async()=>{
+ $('cameraBtn').disabled=true;
+ try{
+  stream=await navigator.mediaDevices.getUserMedia({video:{width:{ideal:1280},height:{ideal:720},facingMode:'user'},audio:false});
+  $('cameraPreview').srcObject=stream;await $('cameraPreview').play();
+  await loadTracking();$('cameraPreview').style.display=$('showCamera').checked?'block':'none';
+  $('cameraBtn').textContent='Camera enabled';$('recordBtn').disabled=false;
+ }catch(e){status('trackingStatus','Could not start camera/tracking: '+e.message);$('cameraBtn').disabled=false;}
+});
+$('showCamera').addEventListener('change',e=>$('cameraPreview').style.display=e.target.checked?'block':'none');
+$('tracking').addEventListener('input',e=>$('trackingVal').textContent=Math.round(e.target.value*100)+'%');
+$('vrmFile').addEventListener('change',async e=>{
+ const file=e.target.files[0];if(!file)return;
+ status('avatarStatus','Loading '+file.name+'…');
+ try{
+  const url=URL.createObjectURL(file),loader=new GLTFLoader();loader.register(parser=>new VRMLoaderPlugin(parser));
+  const gltf=await loader.loadAsync(url);URL.revokeObjectURL(url);
+  if(currentVRM){scene.remove(currentVRM.scene);VRMUtils.deepDispose(currentVRM.scene);}
+  currentVRM=gltf.userData.vrm;
+  // These optimization helpers are not present in every three-vrm release.
+  // They are optional, so skip them to keep VRM loading compatible.
+  if(typeof VRMUtils.removeUnnecessaryVertices==='function') VRMUtils.removeUnnecessaryVertices(gltf.scene);
+  if(typeof VRMUtils.combineSkeletons==='function') VRMUtils.combineSkeletons(gltf.scene);
+  currentVRM.scene.rotation.y=Math.PI;scene.add(currentVRM.scene);
+  currentVRM.scene.position.set(0,Number($('position').value),0);
+  currentVRM.scene.scale.setScalar(Number($('scale').value));
+  if(currentVRM.humanoid?.getNormalizedBoneNode('hips'))currentVRM.humanoid.getNormalizedBoneNode('hips').position.y=0;
+  status('avatarStatus','Loaded: '+file.name);$('recordBtn').disabled=!trackingReady;
+ }catch(err){console.error(err);status('avatarStatus','Could not load this VRM: '+err.message);}
+});
+$('scale').addEventListener('input',e=>{if(currentVRM)currentVRM.scene.scale.setScalar(+e.target.value)});
+$('position').addEventListener('input',e=>{if(currentVRM)currentVRM.scene.position.y=+e.target.value});
+$('applyRes').addEventListener('click',()=>{
+ const [w,h]=$('resolution').value.split(',').map(Number);
+ canvas.width=w;canvas.height=h;canvas.style.width='100%';canvas.style.height='100%';resize();
+});
+$('recordBtn').addEventListener('click',()=>{
+ if(!canvas.captureStream){alert('Canvas recording is not supported in this browser.');return;}
+ chunks=[];const fps=30,recordStream=canvas.captureStream(fps);
+ const mime=['video/webm;codecs=vp9','video/webm;codecs=vp8','video/webm'].find(t=>MediaRecorder.isTypeSupported(t));
+ recorder=new MediaRecorder(recordStream,{mimeType:mime,videoBitsPerSecond:Number($('quality').value)*1000000});
+ recorder.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};
+ recorder.onstop=()=>{lastBlob=new Blob(chunks,{type:mime||'video/webm'});$('downloadBtn').disabled=false;recordStream.getTracks().forEach(t=>t.stop());};
+ recorder.start(1000);recordingStart=Date.now();$('recordBtn').disabled=true;$('stopBtn').disabled=false;
+ timerLoop=setInterval(()=>{const s=Math.floor((Date.now()-recordingStart)/1000);$('timer').textContent=String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0')},250);
+});
+$('stopBtn').addEventListener('click',()=>{if(recorder?.state==='recording')recorder.stop();clearInterval(timerLoop);$('recordBtn').disabled=false;$('stopBtn').disabled=true;});
+$('downloadBtn').addEventListener('click',()=>{
+ if(!lastBlob)return;const a=document.createElement('a');a.href=URL.createObjectURL(lastBlob);a.download='vrm-green-screen-'+new Date().toISOString().replace(/[:.]/g,'-')+'.webm';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000);
+});
+let frameCount=0,fpsAt=performance.now();
+function animate(now){
+ requestAnimationFrame(animate);
+ if(trackingReady&&$('cameraPreview').readyState>=2&&now-lastTrack>40){
+  lastTrack=now;
+  try{
+   const v=$('cameraPreview');
+   const f=faceLandmarker.detectForVideo(v,now),p=poseLandmarker.detectForVideo(v,now),h=handLandmarker.detectForVideo(v,now);
+   trackResults(f,p,h);
+  }catch(e){console.warn('Tracking frame skipped',e)}
+ }
+ if(currentVRM)currentVRM.update(1/60);
+ renderer.render(scene,camera);
+ frameCount++;if(now-fpsAt>1000){$('fps').textContent=frameCount+' FPS';frameCount=0;fpsAt=now;}
+}
+requestAnimationFrame(animate);
+</script>
+</body>
+</html>
